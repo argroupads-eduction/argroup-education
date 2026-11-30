@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { NextResponse } from 'next/server';
 import { getWpMediaOrigin } from '@/lib/wpMediaUrl';
@@ -64,8 +64,61 @@ function resolvePublicWpFile(relativePath: string): string | null {
   const safe = relativePath.replace(/\\/g, '/').replace(/^\/+/, '');
   const resolved = path.resolve(PUBLIC_WP_ROOT, safe);
   const root = path.resolve(PUBLIC_WP_ROOT);
-  if (!resolved.startsWith(root)) return null;
+  if (!resolved.startsWith(root + path.sep) && resolved !== root) return null;
   return resolved;
+}
+
+/** Lazy basename → relative uploads path (fixes Elementor thumbs + moved month folders). */
+let basenameIndex: Map<string, string> | null = null;
+
+function buildBasenameIndex(): Map<string, string> {
+  const map = new Map<string, string>();
+  const uploadsRoot = path.join(PUBLIC_WP_ROOT, 'uploads');
+  if (!existsSync(uploadsRoot)) return map;
+
+  const stack = [uploadsRoot];
+  while (stack.length) {
+    const dir = stack.pop()!;
+    let entries: string[] = [];
+    try {
+      entries = readdirSync(dir);
+    } catch {
+      continue;
+    }
+    for (const name of entries) {
+      const full = path.join(dir, name);
+      let st;
+      try {
+        st = statSync(full);
+      } catch {
+        continue;
+      }
+      if (st.isDirectory()) {
+        stack.push(full);
+        continue;
+      }
+      const key = name.toLowerCase();
+      if (!map.has(key)) {
+        const rel = path.relative(PUBLIC_WP_ROOT, full).replace(/\\/g, '/');
+        map.set(key, rel);
+      }
+    }
+  }
+  return map;
+}
+
+function lookupByBasename(filename: string): string | null {
+  if (!filename) return null;
+  if (!basenameIndex) basenameIndex = buildBasenameIndex();
+  return basenameIndex.get(filename.toLowerCase()) ?? null;
+}
+
+function elementorBaseFilename(relativePath: string): string | null {
+  if (!relativePath.includes('elementor/thumbs/')) return null;
+  const file = relativePath.split('/').pop() ?? '';
+  const match = file.match(/^(.+)-[a-z0-9]{16,}\.(jpe?g|png|webp|gif|avif)$/i);
+  if (!match) return null;
+  return `${match[1]}.${match[2]}`;
 }
 
 /**
@@ -81,6 +134,44 @@ async function readBundledStatic(relativePath: string): Promise<Buffer | null> {
   } catch {
     return null;
   }
+}
+
+async function readBundledWithFallbacks(relativePath: string): Promise<Buffer | null> {
+  const direct = await readBundledStatic(relativePath);
+  if (direct) return direct;
+
+  // Elementor thumb → original upload by hash-stripped name (any year/month on disk).
+  const base = elementorBaseFilename(relativePath);
+  if (base) {
+    const byName = lookupByBasename(base);
+    if (byName) {
+      const hit = await readBundledStatic(byName);
+      if (hit) return hit;
+    }
+    // Also try common extension swaps (webp thumb → jpg original).
+    const stem = base.replace(/\.[^.]+$/, '');
+    for (const ext of ['.jpg', '.jpeg', '.png', '.webp']) {
+      const alt = lookupByBasename(`${stem}${ext}`);
+      if (!alt) continue;
+      const hit = await readBundledStatic(alt);
+      if (hit) return hit;
+    }
+  }
+
+  // Exact filename may live under a different uploads/YYYY/MM folder.
+  const file = relativePath.split('/').pop() ?? '';
+  const byExact = lookupByBasename(file);
+  if (byExact && byExact !== relativePath) {
+    const hit = await readBundledStatic(byExact);
+    if (hit) return hit;
+  }
+
+  for (const alt of elementorThumbAlternates(relativePath)) {
+    const altBundled = await readBundledStatic(alt);
+    if (altBundled) return altBundled;
+  }
+
+  return null;
 }
 
 function isImageResponse(res: Response): boolean {
@@ -102,9 +193,23 @@ function isSelfOrBlockedMediaOrigin(origin: string): boolean {
   return false;
 }
 
+function filenameExtSwaps(filename: string): string[] {
+  const stem = filename.replace(/\.[^.]+$/, '');
+  const out = new Set<string>([filename]);
+  for (const ext of ['.jpg', '.jpeg', '.png', '.webp', '.gif', '.avif']) {
+    out.add(`${stem}${ext}`);
+  }
+  return [...out];
+}
+
 /**
  * Fetch from a *separate* legacy WP/media host only.
  * Cap candidates + short timeout so misses fail fast on shared Hostinger CPU.
+ *
+ * Priority (safe for blogs/frontend — HTML paths stay unchanged):
+ * 1) exact path
+ * 2) Media Library restore locations (uploads/YYYY/MM/file, uploads/file)
+ * 3) few Elementor original-month probes
  */
 async function fetchRemoteWpMedia(relativePath: string): Promise<Response | null> {
   const origin = (getWpMediaOrigin() || '').replace(/\/$/, '');
@@ -112,21 +217,41 @@ async function fetchRemoteWpMedia(relativePath: string): Promise<Response | null
   if (!origin || isSelfOrBlockedMediaOrigin(origin)) return null;
 
   const safe = relativePath.replace(/\\/g, '/').replace(/^\/+/, '');
-  const candidates: string[] = [safe];
-  // Keep `uploads/` prefix — stripping it built invalid /wp-content/2025/09/... URLs.
-  for (const alt of elementorThumbAlternates(safe).slice(0, 8)) {
-    if (!candidates.includes(alt)) candidates.push(alt);
-  }
-
   const file = safe.split('/').pop() ?? '';
-  const dir = safe.includes('/') ? safe.slice(0, safe.lastIndexOf('/') + 1) : '';
-  for (const variant of dashVariants(file)) {
-    const p = `${dir}${variant}`;
-    if (!candidates.includes(p)) candidates.push(p);
+  const now = new Date();
+  const y = String(now.getUTCFullYear());
+  const m = String(now.getUTCMonth() + 1).padStart(2, '0');
+
+  const candidates: string[] = [];
+  const add = (p: string) => {
+    if (p && !candidates.includes(p)) candidates.push(p);
+  };
+
+  add(safe);
+
+  // Fast restore paths first (historic sitemap/HTML still request old year/month).
+  for (const name of filenameExtSwaps(file)) {
+    for (const variant of dashVariants(name)) {
+      add(`uploads/${y}/${m}/${variant}`);
+      add(`uploads/2026/11/${variant}`);
+      add(`uploads/${variant}`);
+    }
   }
 
-  // Hard cap — keep remote tries tiny to avoid Hostinger worker timeouts / 503 under bots.
-  const limited = candidates.slice(0, 3);
+  // Elementor thumb → a few likely original upload locations (not full year×month grid).
+  const elBase = elementorBaseFilename(safe);
+  if (elBase) {
+    for (const name of filenameExtSwaps(elBase)) {
+      add(`uploads/2026/11/${name}`);
+      add(`uploads/${name}`);
+      add(`uploads/2025/09/${name}`);
+      add(`uploads/2024/02/${name}`);
+      add(`uploads/2024/01/${name}`);
+    }
+  }
+
+  // Hard cap — keep remote tries small to avoid Hostinger 503 under bot crawl.
+  const limited = candidates.slice(0, 8);
 
   for (const candidate of limited) {
     const urls = [encodeWpContentUrl(origin, candidate)];
@@ -178,14 +303,8 @@ export async function GET(
       },
     });
 
-  const bundled = await readBundledStatic(relativePath);
+  const bundled = await readBundledWithFallbacks(relativePath);
   if (bundled) return serveBuffer(bundled);
-
-  // Few disk probes — heavy Elementor grids caused Hostinger 503s under bot crawl.
-  for (const alt of elementorThumbAlternates(relativePath).slice(0, 4)) {
-    const altBundled = await readBundledStatic(alt);
-    if (altBundled) return serveBuffer(altBundled);
-  }
 
   const remote = await fetchRemoteWpMedia(relativePath);
   if (remote?.ok && remote.body) {
