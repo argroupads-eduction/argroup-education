@@ -90,16 +90,6 @@ if (existsSync(publicSrc)) {
   console.log('[hostinger-build] copied public → standalone');
 }
 
-const exportSrc = path.join(frontendDir, 'data', 'wp-export-bundle');
-const exportDest = path.join(serverDir, 'data', 'wp-export-bundle');
-mkdirSync(exportDest, { recursive: true });
-for (const name of ['pages.json', 'posts.json']) {
-  const from = path.join(exportSrc, name);
-  if (!existsSync(from)) continue;
-  cpSync(from, path.join(exportDest, name));
-  console.log('[hostinger-build] copied', name, '→ standalone data/wp-export-bundle');
-}
-
 // Relative path from apps/frontend/.next so Output-dir-only deploys still work
 const relFromNext = path.relative(path.join(frontendDir, '.next'), serverJs).replace(/\\/g, '/');
 const launcher = `#!/usr/bin/env node
@@ -147,8 +137,9 @@ const MIME = {
   '.webmanifest': 'application/manifest+json',
 };
 
-const HTML_TTL_MS = Math.max(0, parseInt(process.env.HTML_CACHE_TTL_MS ?? '180000', 10) || 0);
-const HTML_CACHE_MAX = Math.max(10, parseInt(process.env.HTML_CACHE_MAX || '150', 10) || 150);
+// Default 5 min in-memory HTML cache (set HTML_CACHE_TTL_MS=0 to disable).
+const HTML_TTL_MS = Math.max(0, parseInt(process.env.HTML_CACHE_TTL_MS ?? '300000', 10) || 0);
+const HTML_CACHE_MAX = Math.max(10, parseInt(process.env.HTML_CACHE_MAX || '200', 10) || 200);
 const htmlCache = new Map();
 
 function safeDecode(p) {
@@ -181,27 +172,13 @@ function cacheControlFor(filePath) {
   return 'public, max-age=3600, stale-while-revalidate=86400';
 }
 
-function sniffContentType(filePath, fallback) {
-  try {
-    const fd = fs.openSync(filePath, 'r');
-    const buf = Buffer.alloc(16);
-    fs.readSync(fd, buf, 0, 16, 0);
-    fs.closeSync(fd);
-    if (buf[0] === 0xff && buf[1] === 0xd8) return 'image/jpeg';
-    if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e) return 'image/png';
-    if (buf[0] === 0x52 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x46) return 'image/webp';
-    if (buf[0] === 0x47 && buf[1] === 0x49 && buf[2] === 0x46) return 'image/gif';
-  } catch {}
-  return fallback;
-}
-
 function sendFile(req, res, filePath) {
   let st;
   try { st = fs.statSync(filePath); } catch { return false; }
   if (!st.isFile()) return false;
   const ext = path.extname(filePath).toLowerCase();
   const headers = {
-    'Content-Type': sniffContentType(filePath, MIME[ext] || 'application/octet-stream'),
+    'Content-Type': MIME[ext] || 'application/octet-stream',
     'Content-Length': st.size,
     'Cache-Control': cacheControlFor(filePath),
     'Last-Modified': st.mtime.toUTCString(),
@@ -235,10 +212,19 @@ function normalizeHtmlKey(pathname) {
   return pathname.replace(/\\/+$/, '') || '/';
 }
 
-function shouldCacheHtml(pathname, method) {
+function isRscOrDataRequest(reqUrl) {
+  const { query } = parse(reqUrl || '/', true);
+  if (!query || typeof query !== 'object') return false;
+  return Object.prototype.hasOwnProperty.call(query, '_rsc')
+    || Object.prototype.hasOwnProperty.call(query, '__nextDataReq')
+    || Object.prototype.hasOwnProperty.call(query, '_nextBubble');
+}
+
+function shouldCacheHtml(pathname, method, reqUrl) {
   if (!(HTML_TTL_MS > 0)) return false;
   if (method !== 'GET') return false;
   if (!pathname || pathname.startsWith('/api/') || pathname.startsWith('/_next/') || pathname.includes('.')) return false;
+  if (reqUrl && isRscOrDataRequest(reqUrl)) return false;
   return true;
 }
 
@@ -257,7 +243,8 @@ function rememberHtml(key, statusCode, headers, body) {
     if (oldest !== undefined) htmlCache.delete(oldest);
   }
   const outHeaders = Object.assign({}, headers);
-  outHeaders['Cache-Control'] = outHeaders['Cache-Control'] || 'public, s-maxage=180, stale-while-revalidate=86400';
+  outHeaders['Cache-Control'] = outHeaders['Cache-Control'] || 'public, max-age=180, s-maxage=600, stale-while-revalidate=86400';
+  outHeaders['CDN-Cache-Control'] = outHeaders['CDN-Cache-Control'] || 'public, s-maxage=600, stale-while-revalidate=86400';
   outHeaders['X-AR-Html-Cache'] = 'STORE';
   outHeaders['Content-Length'] = Buffer.byteLength(body);
   htmlCache.set(key, { expires: Date.now() + HTML_TTL_MS, statusCode, headers: outHeaders, body });
@@ -265,9 +252,10 @@ function rememberHtml(key, statusCode, headers, body) {
 
 function tryServeHtmlCache(req, res) {
   if (req.method !== 'GET' && req.method !== 'HEAD') return false;
+  if (isRscOrDataRequest(req.url || '/')) return false;
   const { pathname: rawPath } = parse(req.url || '/', true);
   const key = normalizeHtmlKey(safeDecode(rawPath || '/'));
-  if (!shouldCacheHtml(key, 'GET')) return false;
+  if (!shouldCacheHtml(key, 'GET', req.url)) return false;
   const hit = htmlCache.get(key);
   if (!hit || hit.expires <= Date.now()) {
     if (hit) htmlCache.delete(key);
@@ -286,7 +274,7 @@ function wrapHtmlCache(handle) {
     if (tryServeHtmlCache(req, res)) return;
     const { pathname: rawPath } = parse(req.url || '/', true);
     const key = normalizeHtmlKey(safeDecode(rawPath || '/'));
-    if (!shouldCacheHtml(key, req.method || 'GET')) {
+    if (!shouldCacheHtml(key, req.method || 'GET', req.url)) {
       return handle(req, res, parse(req.url || '/', true));
     }
     const chunks = [];
@@ -324,7 +312,8 @@ function wrapHtmlCache(handle) {
       if (ct.includes('text/html') && statusCode === 200 && !headerBag['set-cookie'] && !isCompressedBody(body, contentEncoding)) {
         rememberHtml(key, statusCode, {
           'Content-Type': ct || 'text/html; charset=utf-8',
-          'Cache-Control': headerBag['cache-control'] || 'public, s-maxage=180, stale-while-revalidate=86400',
+          'Cache-Control': headerBag['cache-control'] || 'public, max-age=180, s-maxage=600, stale-while-revalidate=86400',
+          'CDN-Cache-Control': headerBag['cdn-cache-control'] || 'public, s-maxage=600, stale-while-revalidate=86400',
         }, body);
       }
       return origEnd(chunk, encoding, cb);

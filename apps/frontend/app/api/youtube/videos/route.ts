@@ -28,7 +28,8 @@ export async function GET() {
       {
         status: 200,
         headers: {
-          'Cache-Control': `public, s-maxage=${YOUTUBE_FEED_REVALIDATE_SECONDS}, stale-while-revalidate=300`,
+          'Cache-Control': `public, max-age=60, s-maxage=${YOUTUBE_FEED_REVALIDATE_SECONDS}, stale-while-revalidate=300`,
+          'CDN-Cache-Control': `public, s-maxage=${YOUTUBE_FEED_REVALIDATE_SECONDS}, stale-while-revalidate=300`,
         },
       },
     );
@@ -36,7 +37,8 @@ export async function GET() {
 
   return NextResponse.json(payload, {
     headers: {
-      'Cache-Control': `public, s-maxage=${YOUTUBE_FEED_REVALIDATE_SECONDS}, stale-while-revalidate=300`,
+      'Cache-Control': `public, max-age=120, s-maxage=${YOUTUBE_FEED_REVALIDATE_SECONDS}, stale-while-revalidate=3600`,
+      'CDN-Cache-Control': `public, s-maxage=${YOUTUBE_FEED_REVALIDATE_SECONDS}, stale-while-revalidate=3600`,
     },
   });
 }

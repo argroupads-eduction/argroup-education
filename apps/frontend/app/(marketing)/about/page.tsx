@@ -4,7 +4,7 @@ import { ContentJsonLd } from '@/components/content/ContentJsonLd';
 import { ABOUT_SEO, ABOUT_WP_SLUG } from '@/lib/aboutContent';
 import type { SiteContent } from '@/lib/contentApi';
 
-export const revalidate = 300;
+export const revalidate = 600;
 
 export const metadata: Metadata = {
   title: ABOUT_SEO.title,

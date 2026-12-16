@@ -20,7 +20,7 @@ const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || 'https://argroupofeducation
  * Short ISR window so the post list refreshes quickly after a WordPress publish/delete.
  * On-demand /api/revalidate busts the cache immediately.
  */
-export const revalidate = 30;
+export const revalidate = 120;
 
 export const metadata: Metadata = {
   title: 'Education News And Updates | Medical Admission Blogs',

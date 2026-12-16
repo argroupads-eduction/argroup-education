@@ -13,7 +13,7 @@ import { getBlogPostPageDataCached as getBlogPostPageData } from '@/lib/blogPost
 import { resolveBlogFeaturedImage } from '@/lib/blogFeaturedImages';
 import type { SiteContent } from '@/lib/contentApi';
 
-export const revalidate = 60;
+export const revalidate = 300;
 
 type PageProps = {
   params: Promise<{ slug: string[] }>;

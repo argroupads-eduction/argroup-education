@@ -10,7 +10,7 @@ import { getCuratedPageSeo } from '@/lib/curatedPageSeo';
 import { plainTitle } from '@/lib/wpHtmlPrepare';
 import '@/styles/neet-rank-predictor.css';
 
-export const revalidate = 300;
+export const revalidate = 600;
 
 export async function generateMetadata() {
   const curated = getCuratedPageSeo('/neet-rank-predictor');

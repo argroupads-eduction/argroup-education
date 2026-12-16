@@ -4,7 +4,7 @@ import { CollegePredictorWizard } from '@/components/college-predictor/CollegePr
 import { NEET_EXAM_YEAR_LABEL } from '@/lib/neetRankPredictor/data';
 import '@/styles/neet-rank-predictor.css';
 
-export const revalidate = 300;
+export const revalidate = 600;
 
 export async function generateMetadata() {
   return {

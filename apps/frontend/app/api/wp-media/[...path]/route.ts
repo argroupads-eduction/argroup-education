@@ -307,15 +307,26 @@ export async function GET(
   if (bundled) return serveBuffer(bundled);
 
   const remote = await fetchRemoteWpMedia(relativePath);
-  if (remote?.ok && remote.body) {
-    const contentType = remote.headers.get('content-type') ?? contentTypeFor(relativePath);
-    return new NextResponse(remote.body, {
-      status: 200,
-      headers: {
-        'Content-Type': contentType,
-        'Cache-Control': 'public, max-age=86400, stale-while-revalidate=604800',
-      },
-    });
+  if (remote?.ok) {
+    try {
+      // Buffer instead of piping remote.body — Hostinger/Next often throws
+      // "failed to pipe response" when the upstream stream aborts mid-transfer.
+      const bytes = new Uint8Array(await remote.arrayBuffer());
+      if (bytes.byteLength === 0) {
+        /* fall through to 404 */
+      } else {
+        const contentType = remote.headers.get('content-type') ?? contentTypeFor(relativePath);
+        return new NextResponse(bytes, {
+          status: 200,
+          headers: {
+            'Content-Type': contentType,
+            'Cache-Control': 'public, max-age=86400, stale-while-revalidate=604800',
+          },
+        });
+      }
+    } catch {
+      /* upstream closed early — treat as miss, do not crash the request */
+    }
   }
 
   return NextResponse.json(

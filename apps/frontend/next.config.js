@@ -134,19 +134,32 @@ const nextConfig = {
       },
     ];
 
+    // Browser + CDN/edge HTML cache — repeat visits skip origin for a few minutes.
+    const htmlCache = [
+      {
+        key: 'Cache-Control',
+        value: 'public, max-age=180, s-maxage=600, stale-while-revalidate=86400',
+      },
+      {
+        key: 'CDN-Cache-Control',
+        value: 'public, s-maxage=600, stale-while-revalidate=86400',
+      },
+    ];
+
     return [
       {
         source: '/',
         headers: [
-          {
-            key: 'Cache-Control',
-            value: 'public, s-maxage=180, stale-while-revalidate=86400',
-          },
+          ...htmlCache,
           {
             key: 'Link',
             value: '</llms.txt>; rel="describedby"; type="text/plain"',
           },
         ],
+      },
+      {
+        source: '/((?!api|_next|sw\\.js).*)',
+        headers: htmlCache,
       },
       {
         source: '/sw.js',

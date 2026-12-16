@@ -34,7 +34,7 @@ const LEGACY_HUB_SLUG_REDIRECTS: Record<string, string> = {
 };
 
 /** Published WordPress pages refresh about once a minute. */
-export const revalidate = 60;
+export const revalidate = 300;
 
 type PageProps = {
   params: Promise<{ slug: string }>;

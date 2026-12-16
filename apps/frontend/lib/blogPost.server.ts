@@ -23,13 +23,13 @@ const cachedPostBySlug = unstable_cache(
     return null;
   },
   ['blog-post-by-slug-v8-legacy-alias'],
-  { revalidate: 60, tags: ['blog-posts', 'blog-post'] }
+  { revalidate: 300, tags: ['blog-posts', 'blog-post'] }
 );
 
 const cachedSidebar = unstable_cache(
   async () => (await getWpLatestPosts(8)) ?? (await loadDbSidebar(8)),
   ['blog-post-sidebar-v6-wp-first'],
-  { revalidate: 60, tags: ['blog-posts', 'blog-sidebar'] }
+  { revalidate: 300, tags: ['blog-posts', 'blog-sidebar'] }
 );
 
 /** /blog/[slug]: request-deduped + cached. WordPress pehle, na mile to DB. */

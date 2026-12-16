@@ -50,8 +50,9 @@ const MIME = {
   '.webmanifest': 'application/manifest+json',
 };
 
-const HTML_TTL_MS = Math.max(0, parseInt(process.env.HTML_CACHE_TTL_MS ?? '180000', 10) || 0);
-const HTML_CACHE_MAX = Math.max(10, parseInt(process.env.HTML_CACHE_MAX || '150', 10) || 150);
+// Default 5 min in-memory HTML cache (set HTML_CACHE_TTL_MS=0 to disable).
+const HTML_TTL_MS = Math.max(0, parseInt(process.env.HTML_CACHE_TTL_MS ?? '300000', 10) || 0);
+const HTML_CACHE_MAX = Math.max(10, parseInt(process.env.HTML_CACHE_MAX || '200', 10) || 200);
 const htmlCache = new Map();
 
 function findServer(dir, depth = 0) {
@@ -112,13 +113,7 @@ function underRoot(rootDir, filePath) {
 function cacheControlFor(filePath) {
   const base = path.basename(filePath).toLowerCase();
   if (base === 'sw.js') return 'no-cache, no-store, must-revalidate';
-  // Disk path is `.next/static` (URL is `/_next/static`) — match both.
-  const norm = filePath.replace(/\\/g, '/');
-  if (
-    norm.includes('/.next/static/') ||
-    norm.includes('/_next/static/') ||
-    filePath.includes(`${path.sep}_next${path.sep}static${path.sep}`)
-  ) {
+  if (filePath.includes(`${path.sep}_next${path.sep}static${path.sep}`)) {
     return 'public, max-age=31536000, immutable';
   }
   const ext = path.extname(filePath).toLowerCase();
@@ -135,22 +130,6 @@ function cacheControlFor(filePath) {
   return 'public, max-age=3600, stale-while-revalidate=86400';
 }
 
-function sniffContentType(filePath, fallback) {
-  try {
-    const fd = fs.openSync(filePath, 'r');
-    const buf = Buffer.alloc(16);
-    fs.readSync(fd, buf, 0, 16, 0);
-    fs.closeSync(fd);
-    if (buf[0] === 0xff && buf[1] === 0xd8) return 'image/jpeg';
-    if (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e) return 'image/png';
-    if (buf[0] === 0x52 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x46) return 'image/webp';
-    if (buf[0] === 0x47 && buf[1] === 0x49 && buf[2] === 0x46) return 'image/gif';
-  } catch {
-    /* keep fallback */
-  }
-  return fallback;
-}
-
 function sendFile(req, res, filePath) {
   let st;
   try {
@@ -161,7 +140,7 @@ function sendFile(req, res, filePath) {
   if (!st.isFile()) return false;
 
   const ext = path.extname(filePath).toLowerCase();
-  const type = sniffContentType(filePath, MIME[ext] || 'application/octet-stream');
+  const type = MIME[ext] || 'application/octet-stream';
   const headers = {
     'Content-Type': type,
     'Content-Length': st.size,
@@ -210,13 +189,25 @@ function normalizeHtmlKey(pathname) {
   return pathname.replace(/\/+$/, '') || '/';
 }
 
-function shouldCacheHtml(pathname, method) {
+function isRscOrDataRequest(reqUrl) {
+  const { query } = parse(reqUrl || '/', true);
+  if (!query || typeof query !== 'object') return false;
+  return (
+    Object.prototype.hasOwnProperty.call(query, '_rsc') ||
+    Object.prototype.hasOwnProperty.call(query, '__nextDataReq') ||
+    Object.prototype.hasOwnProperty.call(query, '_nextBubble')
+  );
+}
+
+function shouldCacheHtml(pathname, method, reqUrl) {
   if (!(HTML_TTL_MS > 0)) return false;
   if (method !== 'GET') return false;
   if (!pathname) return false;
   if (pathname.startsWith('/api/')) return false;
   if (pathname.startsWith('/_next/')) return false;
   if (pathname.includes('.')) return false;
+  // Never serve/store full HTML for Next.js RSC flight requests.
+  if (reqUrl && isRscOrDataRequest(reqUrl)) return false;
   return true;
 }
 
@@ -235,8 +226,11 @@ function rememberHtml(key, statusCode, headers, body) {
     if (oldest !== undefined) htmlCache.delete(oldest);
   }
   const outHeaders = { ...headers };
-    outHeaders['Cache-Control'] =
-    outHeaders['Cache-Control'] || 'public, s-maxage=180, stale-while-revalidate=86400';
+  outHeaders['Cache-Control'] =
+    outHeaders['Cache-Control'] ||
+    'public, max-age=180, s-maxage=600, stale-while-revalidate=86400';
+  outHeaders['CDN-Cache-Control'] =
+    outHeaders['CDN-Cache-Control'] || 'public, s-maxage=600, stale-while-revalidate=86400';
   outHeaders['X-AR-Html-Cache'] = 'STORE';
   outHeaders['Content-Length'] = Buffer.byteLength(body);
   htmlCache.set(key, {
@@ -249,9 +243,10 @@ function rememberHtml(key, statusCode, headers, body) {
 
 function tryServeHtmlCache(req, res) {
   if (req.method !== 'GET' && req.method !== 'HEAD') return false;
+  if (isRscOrDataRequest(req.url || '/')) return false;
   const { pathname: rawPath } = parse(req.url || '/', true);
   const key = normalizeHtmlKey(safeDecode(rawPath || '/'));
-  if (!shouldCacheHtml(key, 'GET')) return false;
+  if (!shouldCacheHtml(key, 'GET', req.url)) return false;
   const hit = htmlCache.get(key);
   if (!hit || hit.expires <= Date.now()) {
     if (hit) htmlCache.delete(key);
@@ -268,18 +263,6 @@ function tryServeHtmlCache(req, res) {
   return true;
 }
 
-function looksLikeNotFoundHtml(body) {
-  if (!body || !body.length) return false;
-  const sample = body.toString('utf8', 0, Math.min(body.length, 200000));
-  if (!/404|Page not found|page not found/i.test(sample)) return false;
-  return (
-    /does not exist/i.test(sample) ||
-    /Error 404/i.test(sample) ||
-    /<title>[^<]*Not Found/i.test(sample) ||
-    /<title>[^<]*Page not found/i.test(sample)
-  );
-}
-
 function wrapHtmlCache(handle) {
   return (req, res) => {
     if (tryServeStatic(req, res)) return;
@@ -287,7 +270,7 @@ function wrapHtmlCache(handle) {
 
     const { pathname: rawPath } = parse(req.url || '/', true);
     const key = normalizeHtmlKey(safeDecode(rawPath || '/'));
-    const cacheable = shouldCacheHtml(key, req.method || 'GET');
+    const cacheable = shouldCacheHtml(key, req.method || 'GET', req.url);
     if (!cacheable) {
       return handle(req, res, parse(req.url || '/', true));
     }
@@ -295,8 +278,8 @@ function wrapHtmlCache(handle) {
     const chunks = [];
     let statusCode = 200;
     const headerBag = {};
-    let headersSentByPatch = false;
     const origWriteHead = res.writeHead.bind(res);
+    const origWrite = res.write.bind(res);
     const origEnd = res.end.bind(res);
 
     res.writeHead = function patchedWriteHead(code, reasonOrHeaders, maybeHeaders) {
@@ -308,8 +291,7 @@ function wrapHtmlCache(handle) {
           headerBag[k.toLowerCase()] = Array.isArray(v) ? v.join(', ') : String(v);
         }
       }
-      // Buffer HTML until end so we can correct soft-404 (200 + "not found" body) → real 404.
-      return res;
+      return origWriteHead(code, reasonOrHeaders, maybeHeaders);
     };
 
     const origSetHeader = res.setHeader.bind(res);
@@ -320,8 +302,7 @@ function wrapHtmlCache(handle) {
 
     res.write = function patchedWrite(chunk, encoding, cb) {
       if (chunk) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk, encoding));
-      if (typeof cb === 'function') cb();
-      return true;
+      return origWrite(chunk, encoding, cb);
     };
 
     res.end = function patchedEnd(chunk, encoding, cb) {
@@ -329,60 +310,28 @@ function wrapHtmlCache(handle) {
       const body = Buffer.concat(chunks);
       const ct = headerBag['content-type'] || '';
       const contentEncoding = headerBag['content-encoding'] || '';
-      let finalStatus =
-        (typeof res.statusCode === 'number' && res.statusCode !== 200
-          ? res.statusCode
-          : statusCode) || 200;
-
       if (
         ct.includes('text/html') &&
-        finalStatus === 200 &&
-        !isCompressedBody(body, contentEncoding) &&
-        looksLikeNotFoundHtml(body)
-      ) {
-        finalStatus = 404;
-        statusCode = 404;
-        try {
-          res.statusCode = 404;
-        } catch {
-          /* ignore */
-        }
-      }
-
-      if (!headersSentByPatch) {
-        headersSentByPatch = true;
-        const headers = {};
-        for (const [k, v] of Object.entries(headerBag)) {
-          if (k === 'content-length') continue;
-          headers[k] = v;
-        }
-        headers['content-length'] = String(Buffer.byteLength(body));
-        if (finalStatus === 404) {
-          headers['cache-control'] = 'private, no-cache, no-store, max-age=0, must-revalidate';
-          headers['x-robots-tag'] = headers['x-robots-tag'] || 'noindex';
-        }
-        origWriteHead(finalStatus, headers);
-      }
-
-      if (
-        ct.includes('text/html') &&
-        finalStatus === 200 &&
+        statusCode === 200 &&
         !headerBag['set-cookie'] &&
         !isCompressedBody(body, contentEncoding)
       ) {
         rememberHtml(
           key,
-          finalStatus,
+          statusCode,
           {
             'Content-Type': ct || 'text/html; charset=utf-8',
             'Cache-Control':
-              headerBag['cache-control'] || 'public, s-maxage=180, stale-while-revalidate=86400',
+              headerBag['cache-control'] ||
+              'public, max-age=180, s-maxage=600, stale-while-revalidate=86400',
+            'CDN-Cache-Control':
+              headerBag['cdn-cache-control'] ||
+              'public, s-maxage=600, stale-while-revalidate=86400',
           },
           body
         );
       }
-
-      return origEnd(body, undefined, cb);
+      return origEnd(chunk, encoding, cb);
     };
 
     return handle(req, res, parse(req.url || '/', true));
