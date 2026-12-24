@@ -6,6 +6,7 @@ import { DeferredSitePopups } from '@/components/common/DeferredSitePopups';
 import { LeadSubmissionFeedbackHost } from '@/components/common/LeadSubmissionFeedbackHost';
 import { PwaRegistrar } from '@/components/common/PwaRegistrar';
 import { GoogleAnalytics } from '@/components/common/GoogleAnalytics';
+import { MicrosoftClarity } from '@/components/common/MicrosoftClarity';
 import { ClientBootRecovery } from '@/components/common/ClientBootRecovery';
 import { SiteOrganizationJsonLd } from '@/components/seo/SiteOrganizationJsonLd';
 import {
@@ -161,6 +162,7 @@ export default async function RootLayout({
         {isSiteProtectionEnabled() ? (
           <script dangerouslySetInnerHTML={{ __html: SITE_PROTECTION_INLINE_SCRIPT }} />
         ) : null}
+        <MicrosoftClarity />
         <SiteOrganizationJsonLd />
       </head>
       <body
