@@ -1,6 +1,6 @@
 import { buildDynamicSitemap, type SitemapEntry } from '@backend/handlers/siteSearch';
 import {
-  BLOG_EXCLUDED_LIST_SLUGS,
+  BLOG_REMOVED_PUBLIC_SLUGS,
   BLOG_SLUG_CANONICAL,
   blogPostPath,
   canonicalBlogSlug,
@@ -32,6 +32,14 @@ const LEGACY_HUB_SLUGS = new Set([
   'mbbs-in-abroad',
   'mbbs-in-india',
 ]);
+
+/**
+ * Only taken-down posts and renamed-slug aliases (which redirect) stay out of the sitemap.
+ * Legacy posts hidden from the blog index are still live, indexable pages.
+ */
+function isBlogSlugOutOfSitemap(slug: string): boolean {
+  return BLOG_REMOVED_PUBLIC_SLUGS.has(slug) || slug in BLOG_SLUG_CANONICAL;
+}
 
 const SITEMAP_EXCLUDED_SLUGS = new Set([
   HOME_WP_SLUG,
@@ -142,7 +150,7 @@ async function getPayloadCmsSitemapEntries(baseUrl: string): Promise<SitemapEntr
 
     for (const doc of posts) {
       const slug = doc.slug?.trim();
-      if (!slug || BLOG_EXCLUDED_LIST_SLUGS.has(slug) || slug in BLOG_SLUG_CANONICAL) continue;
+      if (!slug || isBlogSlugOutOfSitemap(slug)) continue;
       const lastmod = doc.updatedAt ?? doc.publishedAt ?? doc.createdAt ?? now;
       entries.push({
         loc: absoluteUrl(baseUrl, blogPostPath(slug)),
@@ -202,7 +210,7 @@ async function getBundleSitemapEntries(baseUrl: string): Promise<SitemapEntry[]>
     }
 
     for (const post of await getAllWpExportBlogPosts()) {
-      if (BLOG_EXCLUDED_LIST_SLUGS.has(post.slug)) continue;
+      if (isBlogSlugOutOfSitemap(post.slug)) continue;
       entries.push({
         loc: absoluteUrl(baseUrl, blogPostPath(post.slug)),
         lastmod: new Date(post.publishedAt ?? now).toISOString(),
@@ -224,9 +232,7 @@ function filterSitemapEntries(entries: SitemapEntry[], baseUrl: string): Sitemap
   return entries.filter((entry) => {
     if (entry.loc.startsWith(blogPrefix)) {
       const slug = decodeURIComponent(entry.loc.slice(blogPrefix.length));
-      if (BLOG_EXCLUDED_LIST_SLUGS.has(slug)) return false;
-      if (slug in BLOG_SLUG_CANONICAL) return false;
-      return true;
+      return !isBlogSlugOutOfSitemap(slug);
     }
 
     if (entry.loc.startsWith(`${base}/`) && entry.loc !== `${base}/`) {
@@ -266,7 +272,7 @@ async function getWordPressSitemapEntries(baseUrl: string): Promise<SitemapEntry
     if (posts) {
       for (const post of posts) {
         const slug = canonicalBlogSlug(post.slug);
-        if (!slug || BLOG_EXCLUDED_LIST_SLUGS.has(slug) || slug in BLOG_SLUG_CANONICAL) continue;
+        if (!slug || isBlogSlugOutOfSitemap(slug)) continue;
         entries.push({
           loc: absoluteUrl(baseUrl, blogPostPath(slug)),
           lastmod: post.publishedAt || now,

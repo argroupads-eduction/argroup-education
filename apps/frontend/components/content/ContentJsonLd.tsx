@@ -1,4 +1,5 @@
 import type { SiteContent } from '@/lib/contentApi';
+import { blogPostPath } from '@/lib/blogUtils';
 import { buildImageObjectSchemaFromUrl } from '@/lib/buildImageObjectSchema';
 import { getOrganizationSchemaIds } from '@/lib/organizationSchema';
 import { getSiteUrl } from '@/lib/siteUrl';
@@ -42,8 +43,8 @@ export function ContentJsonLd({ content, breadcrumbs }: ContentJsonLdProps) {
 
   const title = plainTitle(content.title);
   const description = metaDescriptionFromContent(content.excerpt, content.content);
-  const url = `${SITE_URL}/${content.slug}`;
   const isArticle = content.type === 'post';
+  const url = isArticle ? `${SITE_URL}${blogPostPath(content.slug)}` : `${SITE_URL}/${content.slug}`;
   const imageObject = buildImageObjectSchemaFromUrl(content.featuredImage ?? null, {
     name: title,
     caption: description,

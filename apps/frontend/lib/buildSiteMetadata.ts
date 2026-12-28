@@ -18,6 +18,32 @@ const SITE_ICONS: Metadata['icons'] = {
   apple: [{ url: '/apple-touch-icon.png', sizes: '180x180', type: 'image/png' }],
 };
 
+/**
+ * Legacy posts still carry Rank Math's old WordPress permalink
+ * (`https://argroupofeducation.com/<slug>/`) as canonical, which only reaches the
+ * live `/blog/<slug>` page through a redirect chain — use the live URL for those.
+ */
+function resolveCanonicalUrl(
+  content: Pick<SiteContent, 'type' | 'slug' | 'canonicalUrl'>,
+  canonicalPath: string
+): string {
+  const self = `${SITE_URL}${canonicalPath}`;
+  const raw = content.canonicalUrl?.trim();
+  if (!raw) return self;
+  if (content.type !== 'post') return raw;
+
+  try {
+    const url = new URL(raw);
+    const host = url.hostname.toLowerCase().replace(/^www\./, '');
+    if (host !== 'argroupofeducation.com') return raw;
+    const path = decodeURIComponent(url.pathname).replace(/\/+$/, '');
+    if (path === `/${content.slug}` || path === `/blog/${content.slug}`) return self;
+  } catch {
+    return self;
+  }
+  return raw;
+}
+
 export type SiteMetadataOptions = {
   /** Override canonical path when slug route differs (e.g. program hubs). */
   canonicalPath?: string;
@@ -62,7 +88,7 @@ export function buildSiteMetadata(
     curated?.metaDescription ||
     metaDescriptionFromContent(content.metaDescription || content.excerpt, content.content);
 
-  const canonical = content.canonicalUrl || `${SITE_URL}${canonicalPath}`;
+  const canonical = resolveCanonicalUrl(content, canonicalPath);
 
   const ogTitle = plainTitle(content.ogTitle || title);
   const ogDescription = curated?.metaDescription || content.ogDescription?.trim() || description;
