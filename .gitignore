@@ -60,3 +60,6 @@ backups/
 .env.*.pull.tmp
 .env.vercel*.tmp
 
+
+# Hostinger IndexNow sitemap watcher state
+.indexnow-sitemap-state.json

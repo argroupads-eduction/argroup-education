@@ -66,6 +66,13 @@ export const LLM_CRAWLER_AGENTS = [
   'Bytespider',
   'meta-externalagent',
   'FacebookBot',
+  'ClaudeBot',
+  'Claude-User',
+  'Claude-SearchBot',
+  'Perplexity-User',
+  'Amazonbot',
+  'DuckAssistBot',
+  'MistralAI-User',
 ] as const;
 
 export type SitemapEntry = {

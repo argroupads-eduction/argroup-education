@@ -411,7 +411,113 @@ async function attachNext() {
   );
 }
 
-attachNext().catch((err) => {
-  console.error('[hostinger-server] failed to start Next.js', err);
-  process.exit(1);
-});
+// Sitemap watcher → IndexNow (Bing, which feeds ChatGPT search / Copilot; Yandex etc.).
+// CMS publishes reach the sitemap without a deploy; this pings engines for new URLs.
+// INDEXNOW_WATCH_MS=0 disables.
+const INDEXNOW_WATCH_MS = Math.max(0, parseInt(process.env.INDEXNOW_WATCH_MS ?? '600000', 10) || 0);
+const INDEXNOW_KEY = (
+  process.env.INDEXNOW_KEY ||
+  process.env.NEXT_PUBLIC_INDEXNOW_KEY ||
+  'argroup-indexnow-7f3c9e2b1d4a8'
+).trim();
+const INDEXNOW_STATE_FILE =
+  process.env.INDEXNOW_STATE_FILE || path.join(root, '.indexnow-sitemap-state.json');
+
+let indexNowState = null;
+
+function readIndexNowState() {
+  if (indexNowState) return indexNowState;
+  try {
+    indexNowState = JSON.parse(fs.readFileSync(INDEXNOW_STATE_FILE, 'utf8'));
+  } catch {
+    indexNowState = null;
+  }
+  return indexNowState;
+}
+
+function writeIndexNowState(state) {
+  indexNowState = state;
+  try {
+    fs.writeFileSync(INDEXNOW_STATE_FILE, JSON.stringify(state));
+  } catch (err) {
+    console.warn('[indexnow-watch] state not persisted:', err.message);
+  }
+}
+
+function parseSitemap(xml) {
+  const urls = {};
+  for (const block of xml.match(/<url>[\s\S]*?<\/url>/g) || []) {
+    const loc = (block.match(/<loc>([^<]+)<\/loc>/) || [])[1];
+    if (!loc) continue;
+    urls[loc.trim()] = ((block.match(/<lastmod>([^<]+)<\/lastmod>/) || [])[1] || '').trim();
+  }
+  return urls;
+}
+
+async function checkSitemapForIndexNow() {
+  if (typeof fetch !== 'function' || !INDEXNOW_KEY) return;
+  const startedAt = Date.now();
+  const res = await fetch(`http://127.0.0.1:${port}/sitemap.xml`, {
+    headers: { 'user-agent': 'ar-indexnow-watch' },
+  });
+  if (!res.ok) return;
+  const current = parseSitemap(await res.text());
+  const locs = Object.keys(current);
+  if (!locs.length) return;
+
+  const previous = readIndexNowState();
+  if (!previous || !previous.urls) {
+    writeIndexNowState({ urls: current, seededAt: new Date().toISOString() });
+    console.log('[indexnow-watch] seeded with', locs.length, 'sitemap URLs');
+    return;
+  }
+
+  // A CMS timeout can shrink the sitemap temporarily — skip instead of re-pinging everything later.
+  const previousCount = Object.keys(previous.urls).length;
+  if (locs.length < previousCount * 0.9) {
+    console.warn('[indexnow-watch] sitemap shrank', previousCount, '→', locs.length, '— skipped');
+    return;
+  }
+
+  // Hub URLs get lastmod=now on every request; only real CMS dates count as "updated".
+  const changed = locs.filter((loc) => {
+    const before = previous.urls[loc];
+    if (before === undefined) return true;
+    const after = current[loc];
+    if (!after || after === before) return false;
+    const afterMs = Date.parse(after);
+    return Number.isFinite(afterMs) && afterMs < startedAt - 120000;
+  });
+
+  writeIndexNowState({ urls: current, seededAt: previous.seededAt });
+  if (!changed.length) return;
+
+  const origin = new URL(locs[0]).origin;
+  const body = {
+    host: new URL(origin).host,
+    key: INDEXNOW_KEY,
+    keyLocation: `${origin}/${INDEXNOW_KEY}.txt`,
+    urlList: [...new Set([...changed, `${origin}/llms.txt`, `${origin}/sitemap.xml`])].slice(0, 10000),
+  };
+  const ping = await fetch('https://api.indexnow.org/indexnow', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json; charset=utf-8' },
+    body: JSON.stringify(body),
+  });
+  console.log('[indexnow-watch] submitted', changed.length, 'changed URLs → status', ping.status);
+}
+
+function startIndexNowWatcher() {
+  if (!(INDEXNOW_WATCH_MS > 0)) return;
+  const run = () =>
+    checkSitemapForIndexNow().catch((err) => console.warn('[indexnow-watch] check failed:', err.message));
+  setTimeout(run, 60000).unref();
+  setInterval(run, INDEXNOW_WATCH_MS).unref();
+}
+
+attachNext()
+  .then(startIndexNowWatcher)
+  .catch((err) => {
+    console.error('[hostinger-server] failed to start Next.js', err);
+    process.exit(1);
+  });

@@ -149,6 +149,63 @@ Disallow: /private/
 Disallow: /thank-you
 Disallow: /_next/
 
+User-Agent: ClaudeBot
+Allow: /
+Disallow: /api/
+Disallow: /admin/
+Disallow: /private/
+Disallow: /thank-you
+Disallow: /_next/
+
+User-Agent: Claude-User
+Allow: /
+Disallow: /api/
+Disallow: /admin/
+Disallow: /private/
+Disallow: /thank-you
+Disallow: /_next/
+
+User-Agent: Claude-SearchBot
+Allow: /
+Disallow: /api/
+Disallow: /admin/
+Disallow: /private/
+Disallow: /thank-you
+Disallow: /_next/
+
+User-Agent: Perplexity-User
+Allow: /
+Disallow: /api/
+Disallow: /admin/
+Disallow: /private/
+Disallow: /thank-you
+Disallow: /_next/
+
+User-Agent: Amazonbot
+Allow: /
+Disallow: /api/
+Disallow: /admin/
+Disallow: /private/
+Disallow: /thank-you
+Disallow: /_next/
+
+User-Agent: DuckAssistBot
+Allow: /
+Disallow: /api/
+Disallow: /admin/
+Disallow: /private/
+Disallow: /thank-you
+Disallow: /_next/
+
+User-Agent: MistralAI-User
+Allow: /
+Disallow: /api/
+Disallow: /admin/
+Disallow: /private/
+Disallow: /thank-you
+Disallow: /_next/
+
 Host: https://www.argroupofeducation.com
 Sitemap: https://www.argroupofeducation.com/sitemap.xml
 Sitemap: https://www.argroupofeducation.com/sitemap-images.xml
+# LLM site guide (llms.txt): https://www.argroupofeducation.com/llms.txt
