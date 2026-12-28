@@ -454,14 +454,65 @@ function parseSitemap(xml) {
   return urls;
 }
 
+const PUBLIC_SITE_URL = (
+  process.env.NEXT_PUBLIC_SITE_URL ||
+  process.env.SITE_URL ||
+  'https://www.argroupofeducation.com'
+).replace(/\/+$/, '');
+
+// Under Hostinger's lsnode the app may not be on 127.0.0.1:PORT (listen() is proxied,
+// often to a unix socket), so ask the server where it is actually bound.
+function fetchSitemapLocal() {
+  return new Promise((resolve, reject) => {
+    const addr = server.address();
+    if (!addr) return reject(new Error('server not bound'));
+    const target =
+      typeof addr === 'string'
+        ? { socketPath: addr }
+        : { host: '127.0.0.1', port: addr.port || port };
+    const req = http.get(
+      {
+        ...target,
+        path: '/sitemap.xml',
+        headers: { host: new URL(PUBLIC_SITE_URL).host, 'user-agent': 'ar-indexnow-watch' },
+        timeout: 60000,
+      },
+      (res) => {
+        const chunks = [];
+        res.on('data', (c) => chunks.push(c));
+        res.on('end', () => {
+          if (res.statusCode !== 200) return reject(new Error(`local sitemap ${res.statusCode}`));
+          resolve(Buffer.concat(chunks).toString('utf8'));
+        });
+        res.on('error', reject);
+      }
+    );
+    req.on('timeout', () => req.destroy(new Error('local sitemap timeout')));
+    req.on('error', reject);
+  });
+}
+
+async function fetchSitemapXml() {
+  try {
+    return await fetchSitemapLocal();
+  } catch (localErr) {
+    const res = await fetch(`${PUBLIC_SITE_URL}/sitemap.xml?indexnow-watch=${Date.now()}`, {
+      headers: {
+        'user-agent':
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36 ar-indexnow-watch',
+      },
+    });
+    if (!res.ok) {
+      throw new Error(`local: ${localErr.message}; public sitemap ${res.status}`);
+    }
+    return res.text();
+  }
+}
+
 async function checkSitemapForIndexNow() {
   if (typeof fetch !== 'function' || !INDEXNOW_KEY) return;
   const startedAt = Date.now();
-  const res = await fetch(`http://127.0.0.1:${port}/sitemap.xml`, {
-    headers: { 'user-agent': 'ar-indexnow-watch' },
-  });
-  if (!res.ok) return;
-  const current = parseSitemap(await res.text());
+  const current = parseSitemap(await fetchSitemapXml());
   const locs = Object.keys(current);
   if (!locs.length) return;
 
@@ -510,7 +561,13 @@ async function checkSitemapForIndexNow() {
 function startIndexNowWatcher() {
   if (!(INDEXNOW_WATCH_MS > 0)) return;
   const run = () =>
-    checkSitemapForIndexNow().catch((err) => console.warn('[indexnow-watch] check failed:', err.message));
+    checkSitemapForIndexNow().catch((err) =>
+      console.warn(
+        '[indexnow-watch] check failed:',
+        err.message,
+        err.cause ? `(${err.cause.code || err.cause.message})` : ''
+      )
+    );
   setTimeout(run, 60000).unref();
   setInterval(run, INDEXNOW_WATCH_MS).unref();
 }
