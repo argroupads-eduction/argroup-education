@@ -42,6 +42,7 @@ export function MbbsAbroadWpEnhancer() {
         if (text === 'admission procedure') hide(h);
         if (text === 'airport diaries') hide(h);
         if (text.includes('x & xii marksheet') && text.length < 24) hide(h);
+        if (text === 'mbbs in abroad course highlights') hide(h);
         if (/partner universities|top mbbs abroad universities/i.test(text)) hide(h);
       });
 

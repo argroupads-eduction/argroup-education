@@ -64,6 +64,25 @@ function classifyTopSection(inner: string): string {
     return 'abroad-wp-suppress abroad-wp-documents';
   }
 
+  // Document checklist tiles are split across their own Elementor sections.
+  if (
+    inner.includes('elementor-col-20') &&
+    /marksheet|neet score|birth certificate|passport|photographs|bank statement|sponsorship|medical test/i.test(
+      text
+    )
+  ) {
+    return 'abroad-wp-suppress abroad-wp-documents';
+  }
+
+  // Logo carousel has no Elementor slider CSS here, so logos stack and stretch.
+  if (inner.includes('elementor-widget-image-carousel') && imgs >= 4) {
+    return 'abroad-wp-suppress abroad-wp-partner-logos';
+  }
+
+  if (!text && imgs === 0) {
+    return 'abroad-wp-suppress abroad-wp-duplicate-block';
+  }
+
   return 'abroad-wp-section';
 }
 
@@ -180,5 +199,10 @@ export function prepareAbroadHubHtml(html: string): string {
   let out = fixAbroadWpContent(html);
   out = mapBalancedSections(out, /\belementor-top-section\b/i, classifyTopSection);
   out = mapBalancedSections(out, /\belementor-inner-section\b/i, classifyInnerSection);
+  // Headings that Elementor left outside their section after the duplicate block is removed.
+  out = out.replace(
+    /<h2\b[^>]*>\s*MBBS in\s+Abroad Course Highlights\s*(?:<br\s*\/?>)?\s*<\/h2>/gi,
+    ''
+  );
   return fixAbroadWpContent(out);
 }
