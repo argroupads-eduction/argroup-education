@@ -1,15 +1,9 @@
 /**
  * Restructure exported MBBS Abroad WP HTML for premium layout.
- * Text/content is preserved — only section classes change.
+ * Duplicate Elementor blocks are removed; remaining sections get layout classes.
  */
 
 import { fixAbroadWpContent } from '@/lib/fixAbroadWpContent';
-
-const TOP_SECTION_RE =
-  /<section\b([^>]*\belementor-top-section\b[^>]*)>([\s\S]*?)<\/section>/gi;
-
-const INNER_SECTION_RE =
-  /<section\b([^>]*\belementor-inner-section\b[^>]*)>([\s\S]*?)<\/section>/gi;
 
 function stripText(html: string): string {
   return html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
@@ -123,23 +117,68 @@ function injectClassIntoSectionTag(openTag: string, extraClass: string): string 
   return openTag.replace(/<section\b/i, `<section class="${extraClass}"`);
 }
 
-function mapSections(
-  html: string,
-  re: RegExp,
-  classify: (inner: string) => string
-): string {
-  return html.replace(re, (_full, openPart, inner) => {
-    const extra = classify(inner);
-    const openTag = `<section${openPart}>`;
-    const newOpen = injectClassIntoSectionTag(openTag, extra);
-    return `${newOpen}${inner}</section>`;
-  });
+function findSectionClose(html: string, contentStart: number): number {
+  const re = /<\/?section\b[^>]*>/gi;
+  re.lastIndex = contentStart;
+  let depth = 1;
+  let match: RegExpExecArray | null;
+  while ((match = re.exec(html))) {
+    if (match[0].startsWith('</')) {
+      depth -= 1;
+      if (depth === 0) return match.index;
+    } else if (!/\/>$/.test(match[0])) {
+      depth += 1;
+    }
+  }
+  return -1;
 }
 
-/** Mark Elementor sections for abroad hub premium CSS. */
+/**
+ * Walk balanced <section> tags. Nested wp-lazy-section blocks made the old
+ * non-greedy regex stop too early, so duplicate country grids were never marked.
+ */
+function mapBalancedSections(
+  html: string,
+  marker: RegExp,
+  classify: (inner: string) => string
+): string {
+  let out = '';
+  let cursor = 0;
+  const openRe = /<section\b([^>]*)>/gi;
+  let match: RegExpExecArray | null;
+
+  while ((match = openRe.exec(html))) {
+    if (match.index < cursor) continue;
+    const attrs = match[1] ?? '';
+    if (!marker.test(attrs)) continue;
+
+    const contentStart = match.index + match[0].length;
+    const closeAt = findSectionClose(html, contentStart);
+    if (closeAt < 0) continue;
+
+    const inner = html.slice(contentStart, closeAt);
+    const closeEnd = html.indexOf('>', closeAt) + 1;
+    const extra = classify(inner);
+
+    out += html.slice(cursor, match.index);
+    if (extra.includes('abroad-wp-suppress')) {
+      // Drop duplicate WP blocks (country cards, documents, partner logos).
+      // Modern hub sections already render this content with working images.
+    } else {
+      const openTag = injectClassIntoSectionTag(`<section${attrs}>`, extra);
+      out += `${openTag}${mapBalancedSections(inner, marker, classify)}</section>`;
+    }
+    cursor = closeEnd;
+    openRe.lastIndex = closeEnd;
+  }
+
+  return out + html.slice(cursor);
+}
+
+/** Mark Elementor sections for abroad hub premium CSS and drop broken duplicates. */
 export function prepareAbroadHubHtml(html: string): string {
   let out = fixAbroadWpContent(html);
-  out = mapSections(out, TOP_SECTION_RE, classifyTopSection);
-  out = mapSections(out, INNER_SECTION_RE, classifyInnerSection);
+  out = mapBalancedSections(out, /\belementor-top-section\b/i, classifyTopSection);
+  out = mapBalancedSections(out, /\belementor-inner-section\b/i, classifyInnerSection);
   return fixAbroadWpContent(out);
 }

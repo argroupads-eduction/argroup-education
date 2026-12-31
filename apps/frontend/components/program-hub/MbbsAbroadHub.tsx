@@ -87,8 +87,10 @@ export function MbbsAbroadHub({ seoContent }: MbbsAbroadHubProps) {
               seoContent.featuredImage
             )}
             title={plainTitle(seoContent.title || seo.title)}
-            showFeaturedImage
+            showFeaturedImage={false}
             pageSlug={PROGRAM_HUB_WP_SLUG.abroad}
+            variant="abroad-hub"
+            showSidebar={false}
           />
         </section>
       ) : null}
