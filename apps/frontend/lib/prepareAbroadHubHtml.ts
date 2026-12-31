@@ -1,6 +1,6 @@
 /**
  * Restructure exported MBBS Abroad WP HTML for premium layout.
- * Duplicate Elementor blocks are removed; remaining sections get layout classes.
+ * Duplicate Elementor blocks are removed; partner logos and airport photos stay.
  */
 
 import { fixAbroadWpContent } from '@/lib/fixAbroadWpContent';
@@ -35,7 +35,7 @@ function classifyTopSection(inner: string): string {
   }
 
   if (/airport diaries/i.test(text)) {
-    return 'abroad-wp-suppress abroad-wp-airport-diaries';
+    return 'abroad-wp-airport-diaries';
   }
 
   if (/academic requirements/i.test(text)) {
@@ -47,14 +47,10 @@ function classifyTopSection(inner: string): string {
   }
 
   if (
-    /partner universities|top mbbs abroad universities/i.test(text) &&
+    /partner universities/i.test(text) &&
     imgs >= 3
   ) {
-    return 'abroad-wp-suppress abroad-wp-partner-logos';
-  }
-
-  if (imgs >= 6 && mbbsIn < 2 && /university|medical college|partner|kursk|dhaka/i.test(text)) {
-    return 'abroad-wp-suppress abroad-wp-partner-logos';
+    return 'abroad-wp-partner-logos';
   }
 
   if (
@@ -74,9 +70,10 @@ function classifyTopSection(inner: string): string {
     return 'abroad-wp-suppress abroad-wp-documents';
   }
 
-  // Logo carousel has no Elementor slider CSS here, so logos stack and stretch.
+  // Logo carousel has no Elementor slider CSS here, so slides must become a grid.
   if (inner.includes('elementor-widget-image-carousel') && imgs >= 4) {
-    return 'abroad-wp-suppress abroad-wp-partner-logos';
+    if (/airport diaries/i.test(text)) return 'abroad-wp-airport-diaries';
+    return 'abroad-wp-partner-logos';
   }
 
   if (!text && imgs === 0) {
@@ -181,8 +178,7 @@ function mapBalancedSections(
 
     out += html.slice(cursor, match.index);
     if (extra.includes('abroad-wp-suppress')) {
-      // Drop duplicate WP blocks (country cards, documents, partner logos).
-      // Modern hub sections already render this content with working images.
+      // Drop duplicate WP blocks. Modern hub sections already render this content.
     } else {
       const openTag = injectClassIntoSectionTag(`<section${attrs}>`, extra);
       out += `${openTag}${mapBalancedSections(inner, marker, classify)}</section>`;

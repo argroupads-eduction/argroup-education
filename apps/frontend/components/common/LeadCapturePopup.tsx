@@ -692,6 +692,15 @@ export function LeadCapturePopup() {
   }, [open]);
 
   useEffect(() => {
+    if (!open) return undefined;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [open]);
+
+  useEffect(() => {
     if (!open || submitted) return;
     const t = window.setTimeout(() => firstFieldRef.current?.focus(), 80);
     return () => window.clearTimeout(t);
@@ -852,6 +861,7 @@ export function LeadCapturePopup() {
         <Dialog.Root
           open={open}
           onOpenChange={handleOpenChange}
+          modal={false}
         >
           <AnimatePresence>
             {open && (

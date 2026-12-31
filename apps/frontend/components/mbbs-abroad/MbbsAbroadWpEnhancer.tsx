@@ -25,11 +25,9 @@ export function MbbsAbroadWpEnhancer() {
             '.abroad-wp-documents',
             '.abroad-wp-countries-heading',
             '.abroad-wp-documents-inner',
-            '.abroad-wp-partner-logos',
             '.abroad-wp-duplicate-block',
             '.abroad-wp-doc-orphan',
             '.abroad-wp-admission-grid',
-            '.abroad-wp-airport-diaries',
           ].join(', ')
         )
         .forEach((el) => el.classList.add('abroad-hub-wp-hidden'));
@@ -40,10 +38,15 @@ export function MbbsAbroadWpEnhancer() {
         if (text.includes('documents required') && text.includes('abroad')) hide(h);
         if (text === 'academic requirements') hide(h);
         if (text === 'admission procedure') hide(h);
-        if (text === 'airport diaries') hide(h);
         if (text.includes('x & xii marksheet') && text.length < 24) hide(h);
         if (text === 'mbbs in abroad course highlights') hide(h);
-        if (/partner universities|top mbbs abroad universities/i.test(text)) hide(h);
+        if (text === 'airport diaries') {
+          let next = h.nextElementSibling;
+          while (next && !next.classList.contains('elementor-widget-image-carousel')) {
+            next = next.nextElementSibling;
+          }
+          next?.classList.add('abroad-wp-airport-photos');
+        }
       });
 
       root.querySelectorAll('.elementor-column').forEach((col) => {

@@ -759,11 +759,9 @@
 .wp-content-abroad-hub .abroad-wp-countries-heading,
 .wp-content-abroad-hub .abroad-wp-documents,
 .wp-content-abroad-hub .abroad-wp-documents-inner,
-.wp-content-abroad-hub .abroad-wp-partner-logos,
 .wp-content-abroad-hub .abroad-wp-duplicate-block,
 .wp-content-abroad-hub .abroad-wp-doc-orphan,
-.wp-content-abroad-hub .abroad-wp-admission-grid,
-.wp-content-abroad-hub .abroad-wp-airport-diaries {
+.wp-content-abroad-hub .abroad-wp-admission-grid {
   display: none !important;
   height: 0 !important;
   min-height: 0 !important;
@@ -954,4 +952,148 @@
 
 .wp-content-abroad-hub .wp-content-body .elementor-image-box-title a:hover {
   color: #b45309 !important;
+}
+
+/* Partner logos and airport photos: Elementor slider CSS is not loaded, so slides stack. */
+.wp-content-abroad-hub .elementor-image-carousel-wrapper,
+.wp-content-abroad-hub .elementor-widget-image-carousel .swiper {
+  overflow: visible !important;
+  width: 100% !important;
+}
+
+.wp-content-abroad-hub .elementor-image-carousel.swiper-wrapper {
+  display: grid !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+  width: 100% !important;
+  transform: none !important;
+}
+
+.wp-content-abroad-hub .elementor-image-carousel .swiper-slide {
+  width: auto !important;
+  max-width: none !important;
+  height: auto !important;
+  margin: 0 !important;
+}
+
+.wp-content-abroad-hub .elementor-image-carousel .swiper-slide-inner,
+.wp-content-abroad-hub .elementor-image-carousel figure {
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 6.5rem;
+  margin: 0 !important;
+  padding: 0.7rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.875rem;
+  background: #fff;
+}
+
+.wp-content-abroad-hub .wp-content-body .elementor-image-carousel img,
+.wp-content-abroad-hub .elementor-image-carousel .swiper-slide-image {
+  display: block !important;
+  width: auto !important;
+  max-width: 100% !important;
+  height: auto !important;
+  max-height: 4.5rem !important;
+  margin: 0 auto !important;
+  object-fit: contain !important;
+  border-radius: 0.4rem;
+}
+
+.wp-content-abroad-hub .abroad-wp-airport-diaries .elementor-image-carousel.swiper-wrapper,
+.wp-content-abroad-hub .abroad-wp-airport-photos .elementor-image-carousel.swiper-wrapper {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.wp-content-abroad-hub .abroad-wp-airport-diaries .elementor-image-carousel .swiper-slide-inner,
+.wp-content-abroad-hub .abroad-wp-airport-diaries .elementor-image-carousel figure,
+.wp-content-abroad-hub .abroad-wp-airport-photos .swiper-slide-inner,
+.wp-content-abroad-hub .abroad-wp-airport-photos figure {
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+.wp-content-abroad-hub .wp-content-body .abroad-wp-airport-diaries .elementor-image-carousel img,
+.wp-content-abroad-hub .wp-content-body .abroad-wp-airport-photos img {
+  width: 100% !important;
+  max-width: 100% !important;
+  max-height: none !important;
+  height: 8.5rem !important;
+  object-fit: cover !important;
+  border-radius: 0.875rem;
+}
+
+.wp-content-abroad-hub .elementor-swiper-button,
+.wp-content-abroad-hub .swiper-pagination {
+  display: none !important;
+}
+
+@media (min-width: 640px) {
+  .wp-content-abroad-hub .elementor-image-carousel.swiper-wrapper {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.9rem;
+  }
+
+  .wp-content-abroad-hub .abroad-wp-airport-diaries .elementor-image-carousel.swiper-wrapper,
+  .wp-content-abroad-hub .abroad-wp-airport-photos .elementor-image-carousel.swiper-wrapper {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .wp-content-abroad-hub .wp-content-body .abroad-wp-airport-photos img,
+  .wp-content-abroad-hub .wp-content-body .abroad-wp-airport-diaries .elementor-image-carousel img {
+    height: 11rem !important;
+    max-height: none !important;
+  }
+}
+
+@media (min-width: 768px) {
+  .wp-content-abroad-hub .wp-content-body .abroad-wp-airport-photos img,
+  .wp-content-abroad-hub .wp-content-body .abroad-wp-airport-diaries .elementor-image-carousel img {
+    height: 13rem !important;
+    max-height: none !important;
+  }
+}
+
+@media (min-width: 1024px) {
+  .wp-content-abroad-hub .elementor-image-carousel.swiper-wrapper {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 1rem;
+  }
+
+  .wp-content-abroad-hub .abroad-wp-partner-logos .elementor-image-carousel.swiper-wrapper {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+
+  .wp-content-abroad-hub .abroad-wp-airport-diaries .elementor-image-carousel.swiper-wrapper,
+  .wp-content-abroad-hub .abroad-wp-airport-photos .elementor-image-carousel.swiper-wrapper {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .wp-content-abroad-hub .elementor-image-carousel .swiper-slide-inner,
+  .wp-content-abroad-hub .elementor-image-carousel figure {
+    min-height: 7.25rem;
+  }
+
+  .wp-content-abroad-hub .wp-content-body .elementor-image-carousel img,
+  .wp-content-abroad-hub .elementor-image-carousel .swiper-slide-image {
+    max-height: 5rem !important;
+  }
+
+  .wp-content-abroad-hub .wp-content-body .abroad-wp-airport-photos img,
+  .wp-content-abroad-hub .wp-content-body .abroad-wp-airport-diaries .elementor-image-carousel img {
+    max-height: none !important;
+    height: 14rem !important;
+  }
+}
+
+@media (min-width: 1280px) {
+  .wp-content-abroad-hub .abroad-wp-partner-logos .elementor-image-carousel .swiper-slide-inner,
+  .wp-content-abroad-hub .abroad-wp-partner-logos .elementor-image-carousel figure {
+    min-height: 7.75rem;
+    padding: 0.85rem;
+  }
 }
